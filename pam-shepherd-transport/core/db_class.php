@@ -1,4 +1,16 @@
 <?php
+/*
+ * AI Contribution: 10%
+ * Independent Contribution: 90%
+ *
+ * AI-assisted sections:
+ * - Code review of MySQLi charset and session timezone initialization.
+ *
+ * Independently developed:
+ * - Shared database connection wrapper class and error handling.
+ * - Integration with local database credential configuration.
+ */
+
 require_once __DIR__ . '/db_cred.php';
 
 class Database

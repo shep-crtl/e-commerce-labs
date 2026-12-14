@@ -1,4 +1,17 @@
 <?php
+/*
+ * AI Contribution: 15%
+ * Independent Contribution: 85%
+ *
+ * AI-assisted sections:
+ * - Code review of session ID regeneration timing on login.
+ * - Suggestions for email normalization before lookup.
+ *
+ * Independently developed:
+ * - User authentication flow and credential verification.
+ * - Role-based post-login routing for administrators and passengers.
+ */
+
 require_once(__DIR__ . '/../core/core.php');
 require_once(__DIR__ . '/../controllers/CustomerController.php');
 
@@ -13,8 +26,8 @@ if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
     exit;
 }
 
-$email    = trim($_POST['customer_email'] ?? '');
-$password = $_POST['customer_pass'] ?? '';
+$email    = is_string($_POST['customer_email'] ?? null) ? strtolower(trim($_POST['customer_email'])) : '';
+$password = is_string($_POST['customer_pass'] ?? null) ? $_POST['customer_pass'] : '';
 
 if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $password === '') {
     set_flash('error', 'Please enter a valid email and password.');
@@ -31,6 +44,7 @@ if (!$user) {
 }
 
 session_regenerate_id(true);
+$_SESSION['csrf_token']   = bin2hex(random_bytes(32));
 $_SESSION['user_id']      = (int)$user['customer_id'];
 $_SESSION['user_name']    = $user['customer_name'];
 $_SESSION['user_email']   = $user['customer_email'];
@@ -42,7 +56,7 @@ set_flash('success', 'Welcome back, ' . $user['customer_name'] . '!');
 if ((int)$user['user_role'] === 1) {
     header('Location: ' . BASE_URL . '/views/admin/index.php');
 } else {
-    header('Location: ' . BASE_URL . '/views/home.php');
+    header('Location: ' . BASE_URL . '/home.php');
 }
 exit;
 ?>

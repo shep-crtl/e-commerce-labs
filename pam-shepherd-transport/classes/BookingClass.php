@@ -1,4 +1,17 @@
 <?php
+/*
+ * AI Contribution: 20%
+ * Independent Contribution: 80%
+ *
+ * AI-assisted sections:
+ * - Code review of row-level locking order to prevent seat double-booking.
+ * - Suggestions for expired hold cleanup query optimization.
+ *
+ * Independently developed:
+ * - Seat reservation lifecycle, fare calculation, and hold expiration logic.
+ * - Booking reference generation and customer booking retrieval queries.
+ */
+
 require_once __DIR__ . '/../core/db_class.php';
 
 class BookingClass extends Database
@@ -11,8 +24,8 @@ class BookingClass extends Database
         $this->conn->begin_transaction();
         try {
             $updateSeats = $this->conn->prepare(
-                "UPDATE booking_seats bs
-                 INNER JOIN bookings b ON bs.booking_id = b.booking_id
+                "UPDATE pst_booking_seats bs
+                 INNER JOIN pst_bookings b ON bs.booking_id = b.booking_id
                  SET bs.seat_status = 'expired',
                      bs.active_seat_lock = NULL
                  WHERE b.status = 'pending_payment'
@@ -24,7 +37,7 @@ class BookingClass extends Database
             $updateSeats->close();
 
             $updateBookings = $this->conn->prepare(
-                "UPDATE bookings
+                "UPDATE pst_bookings
                  SET status = 'expired'
                  WHERE status = 'pending_payment'
                    AND hold_expires_at <= NOW()"
@@ -43,7 +56,7 @@ class BookingClass extends Database
 
     public function getHoldMinutes(): int
     {
-        $res = $this->conn->query("SELECT setting_value FROM system_settings WHERE setting_key = 'seat_hold_minutes' LIMIT 1");
+        $res = $this->conn->query("SELECT setting_value FROM pst_system_settings WHERE setting_key = 'seat_hold_minutes' LIMIT 1");
         if ($res && ($row = $res->fetch_assoc())) {
             $mins = (int)$row['setting_value'];
             return ($mins > 0 && $mins <= 60) ? $mins : 10;
@@ -53,7 +66,7 @@ class BookingClass extends Database
 
     public function getTotalBusSeats(): int
     {
-        $res = $this->conn->query("SELECT setting_value FROM system_settings WHERE setting_key = 'bus_total_seats' LIMIT 1");
+        $res = $this->conn->query("SELECT setting_value FROM pst_system_settings WHERE setting_key = 'bus_total_seats' LIMIT 1");
         if ($res && ($row = $res->fetch_assoc())) {
             $total = (int)$row['setting_value'];
             return ($total > 0 && $total <= 100) ? $total : 33;
@@ -98,7 +111,7 @@ class BookingClass extends Database
         try {
             // 1. Lock schedule row and verify it is open
             $schStmt = $this->conn->prepare(
-                "SELECT schedule_id, route_id, status FROM schedules WHERE schedule_id = ? FOR UPDATE"
+                "SELECT s.schedule_id, s.route_id, s.status FROM pst_schedules s INNER JOIN pst_routes r ON s.route_id = r.route_id WHERE s.schedule_id = ? AND s.status = 'scheduled' AND s.departure_datetime > NOW() AND r.is_active = 1 FOR UPDATE"
             );
             $schStmt->bind_param('i', $scheduleId);
             $schStmt->execute();
@@ -120,14 +133,14 @@ class BookingClass extends Database
                 "SELECT bsc.seat_number, tc.class_id, tc.class_name,
                         COALESCE(rcp.fare_amount, 0.00) AS seat_price,
                         bs.booking_seat_id
-                 FROM bus_seat_config bsc
-                 INNER JOIN ticket_classes tc ON bsc.class_id = tc.class_id
-                 LEFT JOIN route_class_prices rcp ON rcp.route_id = ? AND rcp.class_id = tc.class_id
-                 LEFT JOIN booking_seats bs
+                 FROM pst_bus_seat_config bsc
+                 INNER JOIN pst_ticket_classes tc ON bsc.class_id = tc.class_id
+                 LEFT JOIN pst_route_class_prices rcp ON rcp.route_id = ? AND rcp.class_id = tc.class_id
+                 LEFT JOIN pst_booking_seats bs
                         ON bs.schedule_id = ?
                        AND bs.seat_number = bsc.seat_number
                        AND bs.active_seat_lock = 1
-                 WHERE bsc.seat_number = ?
+                 WHERE bsc.seat_number = ? AND tc.is_active = 1 AND rcp.fare_amount > 0
                  FOR UPDATE"
             );
 
@@ -163,7 +176,7 @@ class BookingClass extends Database
             $bookingRef = 'PST-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(3)));
 
             $bookStmt = $this->conn->prepare(
-                "INSERT INTO bookings
+                "INSERT INTO pst_bookings
                  (booking_ref, customer_id, schedule_id, passenger_name, passenger_phone, passenger_email, total_amount, status, hold_expires_at)
                  VALUES (?, ?, ?, ?, ?, ?, ?, 'pending_payment', DATE_ADD(NOW(), INTERVAL ? MINUTE))"
             );
@@ -189,7 +202,7 @@ class BookingClass extends Database
             // 4. Insert seat locks protected by uq_active_schedule_seat (schedule_id, seat_number, active_seat_lock)
             $lockVal = 1;
             $insertSeatStmt = $this->conn->prepare(
-                "INSERT INTO booking_seats
+                "INSERT INTO pst_booking_seats
                  (booking_id, schedule_id, seat_number, class_id, seat_price, active_seat_lock, seat_status)
                  VALUES (?, ?, ?, ?, ?, ?, 'held')"
             );
@@ -233,9 +246,9 @@ class BookingClass extends Database
                     UNIX_TIMESTAMP(NOW()) AS server_now_unix,
                     s.departure_datetime, s.estimated_arrival_datetime, s.is_demo,
                     r.origin, r.destination, r.estimated_duration
-             FROM bookings b
-             INNER JOIN schedules s ON b.schedule_id = s.schedule_id
-             INNER JOIN routes r ON s.route_id = r.route_id
+             FROM pst_bookings b
+             INNER JOIN pst_schedules s ON b.schedule_id = s.schedule_id
+             INNER JOIN pst_routes r ON s.route_id = r.route_id
              WHERE b.booking_id = ? AND b.customer_id = ?
              LIMIT 1"
         );
@@ -251,9 +264,9 @@ class BookingClass extends Database
 
         $seatStmt = $this->conn->prepare(
             "SELECT bs.seat_number, bs.seat_price, bs.seat_status, bsc.seat_position, tc.class_name, tc.badge_color
-             FROM booking_seats bs
-             INNER JOIN ticket_classes tc ON bs.class_id = tc.class_id
-             INNER JOIN bus_seat_config bsc ON bs.seat_number = bsc.seat_number
+             FROM pst_booking_seats bs
+             INNER JOIN pst_ticket_classes tc ON bs.class_id = tc.class_id
+             INNER JOIN pst_bus_seat_config bsc ON bs.seat_number = bsc.seat_number
              WHERE bs.booking_id = ?
              ORDER BY bs.seat_number ASC"
         );

@@ -1,4 +1,17 @@
 <?php
+/*
+ * AI Contribution: 20%
+ * Independent Contribution: 80%
+ *
+ * AI-assisted sections:
+ * - Code review of seat token array sanitization.
+ * - Suggestions for boundary validation on passenger contact fields.
+ *
+ * Independently developed:
+ * - Ticket reservation submission workflow and 1-to-6 seat limit rules.
+ * - CSRF validation, seat-hold creation, and booking summary redirect.
+ */
+
 require_once __DIR__ . '/../core/core.php';
 require_once __DIR__ . '/../controllers/BookingController.php';
 
@@ -17,9 +30,9 @@ if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
 
 $scheduleId     = (int)($_POST['schedule_id'] ?? 0);
 $rawSeats       = $_POST['selected_seats'] ?? '';
-$passengerName  = trim((string)($_POST['passenger_name'] ?? ''));
-$passengerPhone = trim((string)($_POST['passenger_phone'] ?? ''));
-$passengerEmail = trim((string)($_POST['passenger_email'] ?? ''));
+$passengerName  = is_string($_POST['passenger_name'] ?? null) ? trim($_POST['passenger_name']) : '';
+$passengerPhone = is_string($_POST['passenger_phone'] ?? null) ? trim($_POST['passenger_phone']) : '';
+$passengerEmail = is_string($_POST['passenger_email'] ?? null) ? strtolower(trim($_POST['passenger_email'])) : '';
 
 if ($scheduleId <= 0) {
     set_flash('error', 'Please select a valid departure schedule.');
@@ -63,7 +76,11 @@ if (count($seatNumbers) < 1 || count($seatNumbers) > 6) {
     exit;
 }
 
-if ($passengerName === '' || strlen($passengerPhone) < 7 || !filter_var($passengerEmail, FILTER_VALIDATE_EMAIL)) {
+if (
+    $passengerName === '' || mb_strlen($passengerName) > 100 ||
+    !preg_match('/^[+0-9 ()-]{7,20}$/D', $passengerPhone) ||
+    !filter_var($passengerEmail, FILTER_VALIDATE_EMAIL) || mb_strlen($passengerEmail) > 100
+) {
     set_flash('error', 'Please enter valid passenger contact details (full name, phone number, and email).');
     header('Location: ' . BASE_URL . '/views/book_ticket.php?schedule_id=' . $scheduleId);
     exit;

@@ -1,3 +1,16 @@
+/*
+ * AI Contribution: 20%
+ * Independent Contribution: 80%
+ *
+ * AI-assisted sections:
+ * - Code review of fetch error handling during live seat refreshes.
+ * - Helper logic for disabling unavailable seat buttons in the DOM.
+ *
+ * Independently developed:
+ * - Interactive 33-seater bus seat-map rendering and selection state tracking.
+ * - Dynamic fare total calculation, schedule filtering, and form validation.
+ */
+
 document.addEventListener('DOMContentLoaded', () => {
     const routeFilterForm = document.getElementById('routeFilterForm');
     const routeFilter = document.getElementById('routeFilter');
@@ -15,14 +28,26 @@ document.addEventListener('DOMContentLoaded', () => {
     const proceedHoldBtn = document.getElementById('proceedHoldBtn');
 
     // Reset schedule_id when corridor changes so stale schedule IDs never carry over
+    const travelDateFilter = document.getElementById('travelDateFilter');
+    function submitFilterReload() {
+        if (scheduleSelect) {
+            scheduleSelect.disabled = true;
+        }
+        const params = new URLSearchParams();
+        if (routeFilter && routeFilter.value && routeFilter.value !== '0') {
+            params.set('route_id', routeFilter.value);
+        }
+        if (travelDateFilter && travelDateFilter.value) {
+            params.set('date', travelDateFilter.value);
+        }
+        const qs = params.toString();
+        window.location.href = `${window.PST_BASE_URL}/views/book_ticket.php${qs ? '?' + qs : ''}`;
+    }
     if (routeFilter && routeFilterForm) {
-        routeFilter.addEventListener('change', () => {
-            if (scheduleSelect) {
-                scheduleSelect.disabled = true;
-            }
-            const routeId = encodeURIComponent(routeFilter.value || '0');
-            window.location.href = `${window.PST_BASE_URL}/views/book_ticket.php?route_id=${routeId}`;
-        });
+        routeFilter.addEventListener('change', submitFilterReload);
+    }
+    if (travelDateFilter && routeFilterForm) {
+        travelDateFilter.addEventListener('change', submitFilterReload);
     }
 
     if (!scheduleSelect || !busSeatGrid) return;
@@ -63,8 +88,8 @@ document.addEventListener('DOMContentLoaded', () => {
             title.textContent = cls.class_name || '';
 
             const price = document.createElement('span');
-            const demoTag = parseInt(cls.is_demo, 10) === 1 ? ' [DEMO]' : '';
-            price.textContent = `GH\u20B5 ${parseFloat(cls.fare_amount || 0).toFixed(2)}${demoTag}`;
+            price.style.fontWeight = '700';
+            price.textContent = `GH\u20B5 ${parseFloat(cls.fare_amount || 0).toFixed(2)}`;
 
             const desc = document.createElement('small');
             desc.textContent = cls.description || '';
@@ -131,6 +156,10 @@ document.addEventListener('DOMContentLoaded', () => {
             btn.classList.add('seat-held');
             btn.disabled = true;
             btn.title = `Seat ${seatNum} (${seatData.class_name}, ${posTag}) - Temporarily Held`;
+        } else if (status !== 'available') {
+            btn.classList.add('seat-unavailable');
+            btn.disabled = true;
+            btn.title = `Seat ${seatNum} - Unavailable`;
         } else {
             btn.classList.add('seat-available');
             if (selectedSeats.has(seatNum)) {
@@ -235,7 +264,7 @@ document.addEventListener('DOMContentLoaded', () => {
             routeLine.appendChild(document.createTextNode(' '));
             const demoBadge = document.createElement('span');
             demoBadge.className = 'badge badge-demo';
-            demoBadge.textContent = '[DEMO]';
+            demoBadge.textContent = 'Demo Trip';
             routeLine.appendChild(demoBadge);
         }
 

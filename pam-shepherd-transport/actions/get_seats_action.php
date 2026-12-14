@@ -1,4 +1,16 @@
 <?php
+/*
+ * AI Contribution: 15%
+ * Independent Contribution: 85%
+ *
+ * AI-assisted sections:
+ * - Code review of JSON response headers and cache-control directives.
+ *
+ * Independently developed:
+ * - Public AJAX endpoint for live seat availability queries.
+ * - Schedule ID validation and TransportController integration.
+ */
+
 require_once __DIR__ . '/../core/core.php';
 require_once __DIR__ . '/../controllers/TransportController.php';
 
